@@ -465,6 +465,7 @@ func (r *accountRepository) UpdateWithAccountBillingSettings(
 	account *service.Account,
 	settings service.AccountBillingSettingsUpdate,
 ) error {
+	settings.PreserveSchedulable = true
 	return r.updateAccount(ctx, account, settings)
 }
 
@@ -515,6 +516,7 @@ func (r *accountRepository) updateAccount(
 	}
 
 	account.UpdatedAt = updated.UpdatedAt
+	account.Schedulable = updated.Schedulable
 	// 普通账号编辑（如 model_mapping / credentials）也需要立即刷新单账号快照，
 	// 否则网关在 outbox worker 延迟或异常时仍可能读到旧配置。
 	if contextTx == nil {
@@ -549,8 +551,10 @@ func (r *accountRepository) updateLockedAccount(
 		SetPriority(account.Priority).
 		SetStatus(account.Status).
 		SetErrorMessage(account.ErrorMessage).
-		SetSchedulable(schedulable).
 		SetAutoPauseOnExpired(account.AutoPauseOnExpired)
+	if !settings.PreserveSchedulable || account.Status == service.StatusError {
+		builder.SetSchedulable(schedulable)
+	}
 
 	if settings.SetName {
 		builder.SetName(account.Name)
@@ -2841,10 +2845,10 @@ func (r *accountRepository) SetSchedulable(ctx context.Context, id int64, schedu
 	if scoped := r.accountTransactionScope(ctx); scoped != r {
 		return scoped.SetSchedulable(ctx, id, schedulable)
 	}
-	_, err := r.client.Account.Update().
-		Where(dbaccount.IDEQ(id)).
-		SetSchedulable(schedulable).
-		Save(ctx)
+	// Even a repeated manual pause supersedes an in-flight quality recovery.
+	_, err := r.sql.ExecContext(ctx, `UPDATE accounts SET schedulable=$2, updated_at=now(),
+		openai_quality_paused=false, openai_quality_lease_until=NULL
+		WHERE id=$1 AND deleted_at IS NULL`, id, schedulable)
 	if err != nil {
 		return err
 	}
@@ -3241,7 +3245,7 @@ func (r *accountRepository) BulkUpdate(ctx context.Context, ids []int64, updates
 		idx++
 	}
 	if updates.Schedulable != nil {
-		setClauses = append(setClauses, "schedulable = $"+itoa(idx))
+		setClauses = append(setClauses, "schedulable = $"+itoa(idx), "openai_quality_paused = false", "openai_quality_lease_until = NULL")
 		args = append(args, *updates.Schedulable)
 		idx++
 	}

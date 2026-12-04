@@ -724,6 +724,26 @@ export default {
       },
       // OpenAI specific hints
       openai: {
+        qualityCheck: 'Quality check',
+        qualityTitle: 'Quality check · {name}',
+        qualityDetails: {
+          open: 'Check', latest: 'Latest check', answer: 'Final answer', expected: 'Expected answer', model: 'Model tested',
+          completed: 'Completed at', duration: 'Duration', seconds: '{n} s', raw: 'Original reply',
+          rawUnavailable: 'No original reply available', truncated: 'Showing the beginning of a longer reply.',
+          lastValid: 'Last conclusive result', noValid: 'No conclusive result yet',
+          trigger: 'Enable quality checks', fixedModel: 'Fixed model', next: 'Next check',
+          after: 'On the next business request after {at}', waiting: 'Waiting for the next business request', disabled: 'Quality checks are off',
+          retryAt: 'Automatic retry at {at}', retryDue: 'Waiting for the automatic retry',
+          recovery: 'Paused after a wrong answer. The account is checked every minute and resumes scheduling when it passes.',
+          paused: 'Account scheduling is paused', rules: 'Check rules', quota: 'Checks use account quota',
+          rulesText: 'The expected answer is 21. Healthy accounts are checked on the first business request after the interval. A wrong answer pauses scheduling and starts background retries every minute. A pass restores scheduling and request-triggered checks. Manually paused accounts stay paused. Errors and inconclusive replies preserve the current scheduling state.',
+          states: { untested: 'Untested', passed: 'Passed', failed: 'Failed', unknown: 'Inconclusive', error: 'Request error' }
+        },
+        qualityRun: 'Check now',
+        qualityRunning: 'Checking…',
+        qualityCheckHint: 'Off by default. When enabled, business requests trigger gpt-6-astra checks at the selected interval. A wrong answer pauses scheduling and starts one-minute retries until a check passes.',
+        qualityInterval: 'Check interval (minutes)',
+        qualityState: { passed: 'Quality check passed', failed: 'Quality check failed (answer {answer})', unknown: 'Quality check inconclusive', error: 'Quality check request error' },
         baseUrlHint: 'Leave default for official OpenAI API',
         apiKeyHint: 'Your OpenAI API Key',
         oauthPassthrough: 'Auto passthrough (auth only)',

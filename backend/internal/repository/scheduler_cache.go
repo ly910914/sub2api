@@ -1518,6 +1518,7 @@ func filterSchedulerExtra(extra map[string]any) map[string]any {
 		"session_window_utilization",
 		service.OpenAIWarmupConfigKey,
 		service.OpenAIWarmupStateKey,
+		service.OpenAIQualityEnabledKey,
 		"passive_usage_7d_utilization",
 		"passive_usage_7d_reset",
 		"passive_usage_7d_oi_utilization",

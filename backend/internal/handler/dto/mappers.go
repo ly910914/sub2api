@@ -2,6 +2,7 @@
 package dto
 
 import (
+	"maps"
 	"strconv"
 	"strings"
 	"time"
@@ -467,9 +468,17 @@ func AccountListItemFromAccount(a *Account) *AccountListItem {
 	if a == nil {
 		return nil
 	}
+	extra := a.Extra
+	if result, ok := extra["openai_quality_result"].(map[string]any); ok {
+		// The full reply and previous verdict are only needed in the detail dialog.
+		extra = maps.Clone(extra)
+		extra["openai_quality_result"] = map[string]any{
+			"state": result["state"], "checked_at": result["checked_at"], "answer": result["answer"],
+		}
+	}
 	return &AccountListItem{
 		ID: a.ID, Name: a.Name, Notes: a.Notes, Platform: a.Platform, Type: a.Type,
-		Credentials: a.Credentials, CredentialsStatus: a.CredentialsStatus, Extra: a.Extra,
+		Credentials: a.Credentials, CredentialsStatus: a.CredentialsStatus, Extra: extra,
 		OllamaCloudUsage: a.OllamaCloudUsage, CodexTurnTickets: a.CodexTurnTickets,
 		OpenCodeGoUsage: a.OpenCodeGoUsage,
 		ProxyID:         a.ProxyID, ProxyFallbackOriginID: a.ProxyFallbackOriginID, ProxyFallbackOriginName: a.ProxyFallbackOriginName,

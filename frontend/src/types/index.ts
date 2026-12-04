@@ -1269,6 +1269,18 @@ export interface GrokModelDiagnostics {
   mappings: GrokModelDiagnosticItem[]
 }
 
+export interface OpenAIQualityResult {
+  started_at?: string
+  state: 'passed' | 'failed' | 'unknown' | 'error'
+  answer: string
+  checked_at: string
+  model?: string
+  duration_ms?: number
+  raw_text?: string
+  raw_truncated?: boolean
+  last_valid?: { state: 'passed' | 'failed'; answer: string; checked_at: string } | null
+}
+
 export interface Account {
   id: number
   name: string
@@ -1293,6 +1305,11 @@ export interface Account {
   opencode_go_usage?: OpenCodeGoUsageState
   // Extra fields including Codex usage, OpenAI compact capability, and model-level rate limits.
   extra?: (CodexUsageSnapshot & OpenAICompactState & {
+    openai_quality_enabled?: boolean
+    openai_quality_started_at?: string
+    openai_quality_paused?: boolean
+    openai_quality_interval_minutes?: number
+    openai_quality_result?: OpenAIQualityResult
     model_rate_limits?: Record<string, { rate_limited_at: string; rate_limit_reset_at: string }>
     antigravity_credits_overages?: Record<string, { activated_at: string; active_until: string }>
     upstream_billing_probe_enabled?: boolean

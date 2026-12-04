@@ -7,8 +7,9 @@ import {
   setPlatformCatalog
 } from '@/constants/platformCatalog'
 
-const { updateAccountMock, checkMixedChannelRiskMock, previewUpstreamGroup, authIsSimpleMode } = vi.hoisted(() => ({
+const { updateAccountMock, runQualityCheckMock, checkMixedChannelRiskMock, previewUpstreamGroup, authIsSimpleMode } = vi.hoisted(() => ({
   updateAccountMock: vi.fn(),
+  runQualityCheckMock: vi.fn(),
   previewUpstreamGroup: vi.fn(),
   checkMixedChannelRiskMock: vi.fn(),
   authIsSimpleMode: { value: true }
@@ -34,6 +35,7 @@ vi.mock('@/api/admin', () => ({
   adminAPI: {
     accounts: {
       update: updateAccountMock,
+      runQualityCheck: runQualityCheckMock,
       previewUpstreamGroup,
       checkMixedChannelRisk: checkMixedChannelRiskMock
     },
@@ -337,6 +339,35 @@ describe('EditAccountModal', () => {
   })
 
   afterEach(() => vi.useRealTimers())
+
+  it('runs a quality check on the selected API key account and displays the saved result', async () => {
+    const account = { ...buildAccount(), schedulable: true, extra: { openai_quality_enabled: true } }
+    runQualityCheckMock.mockResolvedValue({ state: 'passed', answer: '21' })
+    const wrapper = mountModal(account)
+    const settings = wrapper.getComponent({ name: 'AccountQualitySettings' })
+    await settings.get('button.btn-secondary').trigger('click')
+    await flushPromises()
+    expect(runQualityCheckMock).toHaveBeenCalledWith(account.id)
+    expect(settings.get('[role="status"]').text()).toContain('qualityState.passed')
+    wrapper.unmount()
+  })
+
+  it.each(['oauth', 'apikey'])('defaults %s quality checks to one minute and saves the account switch and interval', async (type) => {
+    const account = type === 'apikey' ? buildAccount() : buildOpenAIOAuthParentAccount()
+    updateAccountMock.mockReset().mockResolvedValue(account)
+    const wrapper = mountModal(account)
+    const settings = wrapper.getComponent({ name: 'AccountQualitySettings' })
+    expect(settings.get('[role="switch"]').attributes('aria-checked')).toBe('false')
+    await settings.get('[role="switch"]').trigger('click')
+    expect(settings.get<HTMLInputElement>('input').element.value).toBe('1')
+    await settings.get('input').setValue('5')
+    await wrapper.get('form#edit-account-form').trigger('submit.prevent')
+    expect(updateAccountMock.mock.calls[0]?.[1]?.extra).toMatchObject({
+      openai_quality_enabled: true,
+      openai_quality_interval_minutes: 5
+    })
+    wrapper.unmount()
+  })
 
   it('uses the saved connection until the administrator changes the upstream', async () => {
     const account = buildAccount()

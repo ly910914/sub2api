@@ -2857,6 +2857,59 @@ func (h *AccountHandler) SetSchedulable(c *gin.Context) {
 	response.Success(c, h.buildAccountResponseWithRuntime(c.Request.Context(), account))
 }
 
+func (h *AccountHandler) RunQualityCheck(c *gin.Context) {
+	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil || id <= 0 {
+		response.BadRequest(c, "Invalid account ID")
+		return
+	}
+	if _, err := h.adminService.GetAccount(c.Request.Context(), id); err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	result, err := h.accountTestService.RunOpenAIQualityCheck(c.Request.Context(), id)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, result)
+}
+
+func (h *AccountHandler) SetQualityCheckInterval(c *gin.Context) {
+	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil || id <= 0 {
+		response.BadRequest(c, "Invalid account ID")
+		return
+	}
+	var req struct {
+		Minutes int   `json:"interval_minutes" binding:"required,min=1,max=1440"`
+		Enabled *bool `json:"enabled,omitempty"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.BadRequest(c, "Quality check interval must be an integer between 1 and 1440 minutes")
+		return
+	}
+	ctx := c.Request.Context()
+	account, err := h.adminService.GetAccount(ctx, id)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	if !account.SupportsOpenAIQuality() {
+		response.BadRequest(c, "This account does not support quality checks")
+		return
+	}
+	updates := map[string]any{"openai_quality_interval_minutes": req.Minutes}
+	if req.Enabled != nil {
+		updates[service.OpenAIQualityEnabledKey] = *req.Enabled
+	}
+	if err := h.adminService.UpdateAccountExtra(ctx, id, updates); err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, req)
+}
+
 // GetAvailableModels handles getting available models for an account
 // GET /api/v1/admin/accounts/:id/models
 func (h *AccountHandler) GetAvailableModels(c *gin.Context) {

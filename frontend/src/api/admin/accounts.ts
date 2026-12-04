@@ -8,6 +8,7 @@ import type { OpenAIReferralRefreshResult, OpenAIReferralSendResult } from '@/ty
 import type {
   Account,
   AccountListItem,
+  OpenAIQualityResult,
   CreateAccountRequest,
   UpdateAccountRequest,
   PaginatedResponse,
@@ -598,6 +599,16 @@ export async function setSchedulable(id: number, schedulable: boolean): Promise<
   return data
 }
 
+export async function runQualityCheck(id: number) {
+  const { data } = await apiClient.post<OpenAIQualityResult>(`/admin/accounts/${id}/quality-check`, undefined, { timeout: 130_000 })
+  return data
+}
+
+export async function setQualityCheckInterval(id: number, minutes: number, enabled?: boolean) {
+  const { data } = await apiClient.put<{ interval_minutes: number }>(`/admin/accounts/${id}/quality-check/interval`, { interval_minutes: minutes, enabled })
+  return data.interval_minutes
+}
+
 /**
  * Get available models for an account
  * @param id - Account ID
@@ -1179,6 +1190,8 @@ export const accountsAPI = {
   getTempUnschedulableStatus,
   resetTempUnschedulable,
   setSchedulable,
+  runQualityCheck,
+  setQualityCheckInterval,
   getAvailableModels,
   syncUpstreamModels,
   syncUpstreamModelsPreview,

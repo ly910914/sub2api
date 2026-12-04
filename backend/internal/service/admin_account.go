@@ -99,7 +99,11 @@ func cloneAccountJSONMap(value map[string]any) (map[string]any, error) {
 }
 
 var duplicateAccountDiscardedExtraKeys = map[string]struct{}{
-	OpenAIWarmupStateKey: {},
+	OpenAIWarmupStateKey:        {},
+	OpenAIQualityEnabledKey:     {},
+	"openai_quality_started_at": {},
+	"openai_quality_paused":     {},
+	"openai_quality_result":     {},
 	// A retry identity belongs to the operation that created one copy, not to later copies.
 	duplicateAccountOperationIDExtraKey: {},
 	// Keep the copy's local name until its administrator opts into group sync.

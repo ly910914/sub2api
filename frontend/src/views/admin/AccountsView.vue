@@ -304,6 +304,18 @@
               <AccountStatusIndicator :account="row" @show-temp-unsched="handleShowTempUnsched" />
             </div>
             <AccountWarmupStatus :extra="row.extra" />
+            <button
+              v-if="supportsAccountQuality(row)" type="button"
+              class="mt-1.5 flex flex-col items-start gap-0.5 border-l border-gray-300 pl-2 text-left text-xs hover:underline dark:border-dark-500"
+              :title="row.extra?.openai_quality_result ? formatDateTime(row.extra.openai_quality_result.checked_at) : undefined"
+              @click="openAccountQuality(row)"
+            >
+              <span class="text-gray-500 dark:text-dark-300">{{ t('admin.accounts.openai.qualityCheck') }}</span>
+              <span :class="qualityStateColor(row.extra?.openai_quality_result?.state)">
+                {{ runningQuality.has(row.id) ? t('admin.accounts.openai.qualityRunning') : row.extra?.openai_quality_enabled !== true ? t('admin.accounts.openai.qualityDetails.disabled') : t('admin.accounts.openai.qualityDetails.states.' + (row.extra?.openai_quality_result?.state ?? 'untested')) }}
+                <span v-if="row.extra?.openai_quality_enabled === true && !runningQuality.has(row.id) && row.extra?.openai_quality_result" class="text-gray-500 dark:text-dark-300"> · {{ formatRelativeTime(row.extra.openai_quality_result.checked_at, accountListNow) }}</span>
+              </span>
+            </button>
           </template>
           <template #cell-schedulable="{ row }">
             <button @click="handleToggleSchedulable(row)" :disabled="togglingSchedulable === row.id" class="relative inline-flex h-5 w-9 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-primary-500 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 dark:focus:ring-offset-dark-800" :class="[row.schedulable ? 'bg-primary-500 hover:bg-primary-600' : 'bg-gray-200 hover:bg-gray-300 dark:bg-dark-600 dark:hover:bg-dark-500']" :title="row.schedulable ? t('admin.accounts.schedulableEnabled') : t('admin.accounts.schedulableDisabled')">
@@ -387,7 +399,7 @@
             <UpstreamBillingRateCell
               :account="row"
               :global-probe-enabled="upstreamBillingProbeGloballyEnabled"
-              :now="upstreamBillingNow"
+              :now="accountListNow"
               :probing="probingUpstreamBilling.has(row.id)"
               @probe="handleProbeUpstreamBilling(row)"
             />
@@ -449,6 +461,15 @@
           </template>
           <template #cell-actions="{ row }">
             <div class="flex items-center gap-1">
+              <button
+                v-if="supportsAccountQuality(row)" type="button"
+                class="flex items-center gap-1 rounded-lg p-1.5 text-xs text-primary-600 hover:bg-primary-50 disabled:opacity-50 dark:text-primary-400 dark:hover:bg-dark-700"
+                :disabled="runningQuality.has(row.id) || !canRunAccountQuality(row)" :aria-busy="runningQuality.has(row.id)"
+                :title="t('admin.accounts.openai.qualityRun')" @click="runAccountQuality(row.id)"
+              >
+                <Icon :name="runningQuality.has(row.id) ? 'refresh' : 'play'" size="sm" :class="{ 'animate-spin': runningQuality.has(row.id) }" />
+                {{ t(runningQuality.has(row.id) ? 'admin.accounts.openai.qualityRunning' : 'admin.accounts.openai.qualityDetails.open') }}
+              </button>
               <button @click="handleEdit(row)" class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-gray-100 hover:text-primary-600 dark:hover:bg-dark-700 dark:hover:text-primary-400">
                 <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="1.5"><path stroke-linecap="round" stroke-linejoin="round" d="M16.862 4.487l1.687-1.688a1.875 1.875 0 112.652 2.652L10.582 16.07a4.5 4.5 0 01-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 011.13-1.897l8.932-8.931zm0 0L19.5 7.125M18 14v4.75A2.25 2.25 0 0115.75 21H5.25A2.25 2.25 0 013 18.75V8.25A2.25 2.25 0 015.25 6H10" /></svg>
                 <span class="text-xs">{{ t('common.edit') }}</span>
@@ -472,6 +493,7 @@
     <EditAccountModal :show="showEdit" :account="edAcc" :proxies="proxies" :groups="groups" @close="showEdit = false" @updated="handleAccountUpdated" />
     <ReAuthAccountModal :show="showReAuth" :account="reAuthAcc" @close="closeReAuthModal" @reauthorized="handleAccountUpdated" />
     <AccountTestModal :show="showTest" :account="testingAcc" @close="closeTestModal" />
+    <AccountQualityDialog v-if="qualityAccount" :key="qualityAccount.id" :account="qualityAccount" :now="accountListNow" :running="runningQuality.has(qualityAccount.id)" @close="qualityAccount = null" @run="runAccountQuality" @interval-changed="qualityIntervalChanged" />
     <AccountStatsModal :show="showStats" :account="statsAcc" @close="closeStatsModal" />
     <ScheduledTestsPanel :show="showSchedulePanel" :account-id="scheduleAcc?.id ?? null" :model-options="scheduleModelOptions" @close="closeSchedulePanel" />
     <AccountActionMenu :show="menu.show" :account="menu.acc" :anchor-rect="menu.anchorRect" @close="menu.show = false" @test="handleTest" @stats="handleViewStats" @schedule="handleSchedule" @duplicate="handleDuplicateAccount" @reauth="handleReAuth" @refresh-token="handleRefresh" @recover-state="handleRecoverState" @reset-quota="handleResetQuota" @set-privacy="handleSetPrivacy" @create-spark-shadow="handleCreateSparkShadow" />
@@ -535,6 +557,8 @@ import ScheduledTestsPanel from '@/components/admin/account/ScheduledTestsPanel.
 import type { SelectOption } from '@/components/common/Select.vue'
 import AccountStatusIndicator from '@/components/account/AccountStatusIndicator.vue'
 import AccountWarmupStatus from '@/components/account/AccountWarmupStatus.vue'
+import AccountQualityDialog from '@/components/account/AccountQualityDialog.vue'
+import { canRunAccountQuality, supportsAccountQuality, qualityStateColor } from '@/components/account/accountQuality'
 import AccountUsageCell from '@/components/account/AccountUsageCell.vue'
 import AccountTodayStatsCell from '@/components/account/AccountTodayStatsCell.vue'
 import AccountGroupsCell from '@/components/account/AccountGroupsCell.vue'
@@ -621,6 +645,8 @@ const showDeleteDialog = ref(false)
 const showCreateShadowDialog = ref(false)
 const showReAuth = ref(false)
 const showTest = ref(false)
+const qualityAccount = ref<Account | null>(null)
+const runningQuality = reactive(new Set<number>())
 const showStats = ref(false)
 const showErrorPassthrough = ref(false)
 const showTLSFingerprintProfiles = ref(false)
@@ -640,11 +666,11 @@ const exportingData = ref(false)
 const probingUpstreamBilling = reactive(new Set<number>())
 const syncingUpstreamGroup = reactive(new Set<number>())
 const upstreamBillingProbeGloballyEnabled = ref<boolean | undefined>(undefined)
-const upstreamBillingNow = ref(Date.now())
+const accountListNow = ref(Date.now())
 const upstreamBillingRateETag = ref<string | null>(null)
 const upstreamBillingRateRefreshing = ref(false)
 let upstreamBillingRateAbortController: AbortController | null = null
-useIntervalFn(() => { upstreamBillingNow.value = Date.now() }, 60_000)
+useIntervalFn(() => { accountListNow.value = Date.now() }, 60_000)
 
 // Account tools dropdown
 const showAccountToolsDropdown = ref(false)
@@ -1286,7 +1312,7 @@ const applyUpstreamBillingRateSnapshots = async (
 
   if (changed) {
     accounts.value = nextAccounts
-    upstreamBillingNow.value = Date.now()
+    accountListNow.value = Date.now()
   }
 }
 
@@ -1387,7 +1413,7 @@ const handleSort = (key: string, order: AccountSortOrder) => {
 
 watch(loading, (isLoading, wasLoading) => {
   if (wasLoading && !isLoading) {
-    upstreamBillingNow.value = Date.now()
+    accountListNow.value = Date.now()
   }
   if (wasLoading && !isLoading && pendingTodayStatsRefresh.value) {
     pendingTodayStatsRefresh.value = false
@@ -1425,6 +1451,7 @@ const isAnyModalOpen = computed(() => {
     showDeleteDialog.value ||
     showReAuth.value ||
     showTest.value ||
+    qualityAccount.value !== null ||
     showStats.value ||
     showSchedulePanel.value ||
     showErrorPassthrough.value ||
@@ -1526,7 +1553,7 @@ const refreshAccountsIncrementally = async () => {
       mergeAccountsIncrementally(result.data.items || [])
       hasPendingListSync.value = false
     }
-    upstreamBillingNow.value = Date.now()
+    accountListNow.value = Date.now()
 
     await refreshTodayStatsBatch()
   } catch (error) {
@@ -1900,6 +1927,33 @@ const handleEdit = async (a: AccountListItem) => {
   if (!account) return
   edAcc.value = account
   showEdit.value = true
+}
+// Keep the open detail in sync with background runs without sending a probe.
+let refreshingQuality = false
+const refreshQualityDetail = async () => {
+  const current = qualityAccount.value
+  if (!current || !current.extra?.openai_quality_enabled || refreshingQuality || runningQuality.has(current.id) || document.hidden) return
+  refreshingQuality = true
+  try {
+    const fresh = await adminAPI.accounts.getById(current.id)
+    if (qualityAccount.value === current && !runningQuality.has(current.id)) {
+      qualityAccount.value = fresh
+      accountListNow.value = Date.now()
+      patchAccountInList(fresh)
+    }
+  } catch {
+    // The next poll retries without interrupting an interval edit.
+  } finally {
+    refreshingQuality = false
+  }
+}
+useIntervalFn(refreshQualityDetail, 5_000)
+const openAccountQuality = async (row: AccountListItem) => {
+  const detail = await loadAccountDetails(row)
+  if (detail) {
+    accountListNow.value = Date.now()
+    qualityAccount.value = detail
+  }
 }
 const openMenu = (a: Account, e: MouseEvent) => {
   menu.acc = a
@@ -2279,7 +2333,7 @@ const patchAccountInList = (updatedAccount: Account) => {
 const patchUpstreamBillingSnapshot = (accountID: number, snapshot: UpstreamBillingProbeSnapshot) => {
   const account = accounts.value.find(item => item.id === accountID)
   if (!account) return
-  upstreamBillingNow.value = Date.now()
+  accountListNow.value = Date.now()
   patchAccountInList({
     ...account,
     ...(typeof snapshot.synced_rate_multiplier === 'number'
@@ -2310,6 +2364,36 @@ const handleProbeUpstreamBilling = async (account: Account) => {
 const handleAccountUpdated = (updatedAccount: Account) => {
   patchAccountInList(updatedAccount)
   enterAutoRefreshSilentWindow()
+}
+async function runAccountQuality(id: number) {
+  if (runningQuality.has(id)) return
+  runningQuality.add(id)
+  try {
+    const result = await adminAPI.accounts.runQualityCheck(id)
+    const account = qualityAccount.value?.id === id ? qualityAccount.value : accounts.value.find(row => row.id === id)
+    if (!account) return
+    const updated = {
+      ...account,
+      schedulable: result.state === 'passed' || (account.schedulable && result.state !== 'failed'),
+      extra: { ...account.extra, openai_quality_result: result, openai_quality_started_at: result.started_at,
+        openai_quality_paused: result.state === 'failed' || (result.state !== 'passed' && account.extra?.openai_quality_paused === true) }
+    }
+    if (qualityAccount.value?.id === id) qualityAccount.value = updated
+    handleAccountUpdated(updated)
+    accountListNow.value = Date.now()
+  } catch (error) {
+    appStore.showError(extractApiErrorMessage(error, t('common.error')))
+  } finally {
+    runningQuality.delete(id)
+  }
+}
+function qualityIntervalChanged(id: number, minutes: number, enabled?: boolean) {
+  const account = qualityAccount.value?.id === id ? qualityAccount.value : accounts.value.find(row => row.id === id)
+  if (!account) return
+  const updated = { ...account, extra: { ...account.extra, openai_quality_interval_minutes: minutes,
+    ...(enabled === undefined ? {} : { openai_quality_enabled: enabled, openai_quality_started_at: undefined }) } }
+  if (qualityAccount.value?.id === id) qualityAccount.value = updated
+  handleAccountUpdated(updated)
 }
 const syncUpstreamGroup = async (account: AccountListItem) => {
   if (syncingUpstreamGroup.has(account.id)) return

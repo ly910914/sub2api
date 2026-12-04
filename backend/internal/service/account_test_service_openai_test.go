@@ -53,6 +53,38 @@ func newJSONResponse(status int, body string) *http.Response {
 
 // --- test functions ---
 
+func TestAPIKeyQualityUsesSavedRelayAndProtocol(t *testing.T) {
+	for _, tc := range []struct {
+		responses         bool
+		path, reply, want string
+	}{
+		{true, "/v1/responses", `{"status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"21"}]}]}`, "passed"},
+		{false, "/v1/chat/completions", `{"choices":[{"message":{"content":"22"},"finish_reason":"stop"}]}`, "failed"},
+		{false, "/v1/chat/completions", `{"choices":[{"message":{"content":"22"},"finish_reason":"length"}]}`, "error"},
+	} {
+		account := &Account{ID: 16, Platform: PlatformOpenAI, Type: AccountTypeAPIKey, Status: StatusActive, Schedulable: true,
+			Credentials: map[string]any{"base_url": "https://relay.example/v1", "api_key": "test-key"},
+			Extra: map[string]any{"openai_responses_supported": tc.responses, OpenAIQualityEnabledKey: true}}
+		upstream := &queuedHTTPUpstream{responses: []*http.Response{newJSONResponse(200, tc.reply)}}
+		repo := &qualityTestRepo{account: account}
+		gateway := &OpenAIGatewayService{accountRepo: repo}
+		tests := &AccountTestService{cfg: &config.Config{}, accountRepo: repo, httpUpstream: upstream, openaiGatewayService: gateway}
+		gateway.qualityMonitor = &openAIQualityMonitor{repo: repo, tests: tests}
+		got, err := tests.RunOpenAIQualityCheck(context.Background(), account.ID)
+		require.NoError(t, err)
+		require.Equal(t, tc.want, got.State)
+		require.Equal(t, tc.want, repo.state)
+		require.Len(t, upstream.requests, 1)
+		req := upstream.requests[0]
+		require.Equal(t, "https://relay.example"+tc.path, req.URL.String())
+		require.Equal(t, "Bearer test-key", req.Header.Get("Authorization"))
+		payload, err := io.ReadAll(req.Body)
+		require.NoError(t, err)
+		require.Equal(t, openAIQualityModel, gjson.GetBytes(payload, "model").String())
+		require.Contains(t, string(payload), "最终结果只输出整数")
+	}
+}
+
 func newTestContext() (*gin.Context, *httptest.ResponseRecorder) {
 	gin.SetMode(gin.TestMode)
 	rec := httptest.NewRecorder()

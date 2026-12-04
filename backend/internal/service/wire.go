@@ -295,6 +295,9 @@ func ProvideAccountTestService(
 	service.SetOpenAIGatewayService(openAIGatewayService)
 	service.SetSettingService(settingService)
 	service.SetPluginManager(pluginManager)
+	if repo, ok := accountRepo.(openAIQualityRepository); ok {
+		openAIGatewayService.qualityMonitor = newOpenAIQualityMonitor(repo, service)
+	}
 	return service
 }
 

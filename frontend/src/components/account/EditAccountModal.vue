@@ -2039,6 +2039,14 @@
         </p>
       </div>
 
+      <AccountQualitySettings
+        v-if="account?.platform === 'openai' && ['oauth', 'setup-token', 'apikey'].includes(account.type) && !account.parent_account_id && !prismEnabled"
+        :key="account.id"
+        :account="account"
+        v-model="qualityEnabled"
+        v-model:interval="qualityInterval"
+      />
+
       <!-- OpenAI 自动透传开关（OAuth/API Key） -->
       <div
         v-if="account?.platform === 'openai' && (account?.type === 'oauth' || account?.type === 'setup-token' || account?.type === 'apikey')"
@@ -3472,6 +3480,7 @@ import {
   type OpenAIImageSizeTier
 } from '@/components/account/openaiImageSizeTiers'
 import Toggle from '@/components/common/Toggle.vue'
+import AccountQualitySettings from './AccountQualitySettings.vue'
 import Icon from '@/components/icons/Icon.vue'
 import ProxySelector from '@/components/common/ProxySelector.vue'
 import PrismAccountSettings from '@/components/account/PrismAccountSettings.vue'
@@ -4218,6 +4227,8 @@ const customBaseUrl = ref('')
 
 // OpenAI 自动透传开关（OAuth/API Key）
 const openaiPassthroughEnabled = ref(false)
+const qualityEnabled = ref(false)
+const qualityInterval = ref(1)
 const openaiPassthroughModelFilterEnabled = ref(false)
 // OpenAI Codex namespace 工具摊平兼容开关（仅 OAuth），缺省关闭即原样保留
 const openaiFlattenNamespacesEnabled = ref(false)
@@ -4750,6 +4761,8 @@ const syncFormFromAccount = (newAccount: Account | null) => {
     upstreamBillingAutoProbeEnabled.value && extra?.upstream_billing_rate_sync_enabled === true
 
   // Load OpenAI passthrough toggle (OpenAI OAuth/SetupToken/API Key)
+  qualityEnabled.value = extra?.openai_quality_enabled === true
+  qualityInterval.value = Number(extra?.openai_quality_interval_minutes) || 1
   openaiPassthroughEnabled.value = false
   openaiPassthroughModelFilterEnabled.value = false
   openaiFlattenNamespacesEnabled.value = false
@@ -6329,6 +6342,12 @@ const handleSubmit = async () => {
       const currentExtra = (props.account.extra as Record<string, unknown>) || {}
       const newExtra: Record<string, unknown> = { ...currentExtra }
       const hadCodexCLIOnlyEnabled = currentExtra.codex_cli_only === true
+      if (!props.account.parent_account_id && !prismEnabled.value) {
+        if (qualityEnabled.value) newExtra.openai_quality_enabled = true
+        else delete newExtra.openai_quality_enabled
+        if (qualityInterval.value > 1) newExtra.openai_quality_interval_minutes = qualityInterval.value
+        else delete newExtra.openai_quality_interval_minutes
+      }
       if (props.account.type === 'oauth' || props.account.type === 'setup-token') {
         newExtra.openai_oauth_responses_websockets_v2_mode = openaiOAuthResponsesWebSocketV2Mode.value
         newExtra.openai_oauth_responses_websockets_v2_enabled = isOpenAIWSModeEnabled(openaiOAuthResponsesWebSocketV2Mode.value)

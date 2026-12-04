@@ -15,6 +15,8 @@ const {
   getAllProxies,
   getAllGroups,
   refreshCredentials,
+  runQualityCheck,
+  setQualityCheckInterval,
   previewUpstreamGroup,
   updateAccount,
   showError,
@@ -29,6 +31,8 @@ const {
   getAllProxies: vi.fn(),
   getAllGroups: vi.fn(),
   refreshCredentials: vi.fn(),
+  runQualityCheck: vi.fn(),
+  setQualityCheckInterval: vi.fn(),
   previewUpstreamGroup: vi.fn(),
   updateAccount: vi.fn(),
   showError: vi.fn(),
@@ -49,6 +53,8 @@ vi.mock('@/api/admin', () => ({
       batchRefresh: vi.fn(),
       toggleSchedulable: vi.fn(),
       refreshCredentials,
+      runQualityCheck,
+      setQualityCheckInterval,
       previewUpstreamGroup,
       update: updateAccount
     },
@@ -77,6 +83,7 @@ const DataTableStub = defineComponent({
       <template v-if="!loading"><div v-for="row in data" :key="row.id" :data-account-name="row.name">
         <slot name="cell-name" :row="row" :value="row.name" />
         <slot name="cell-groups" :row="row" />
+        <slot name="cell-status" :row="row" />
         <slot name="cell-usage" :row="row" />
         <slot name="cell-actions" :row="row" />
       </div></template>
@@ -179,6 +186,8 @@ describe('admin AccountsView lite account list', () => {
     getAllProxies.mockReset().mockResolvedValue([])
     getAllGroups.mockReset().mockResolvedValue([{ id: 7, name: 'codex', platform: 'openai' }])
     refreshCredentials.mockReset()
+    runQualityCheck.mockReset()
+    setQualityCheckInterval.mockReset()
     showError.mockReset()
     showWarning.mockReset()
   })
@@ -201,6 +210,93 @@ describe('admin AccountsView lite account list', () => {
     expect(wrapper.findComponent({ name: 'CreateAccountModal' }).props('proxies')).toEqual(proxies)
     expect(wrapper.findComponent(EditAccountModalStub).props('proxies')).toEqual(proxies)
     wrapper.unmount()
+  })
+
+  it('only enables quality checks after the administrator explicitly switches them on', async () => {
+    setQualityCheckInterval.mockResolvedValue(1)
+    const wrapper = mountView()
+    try {
+      await flushPromises()
+      expect(wrapper.get('button[title="admin.accounts.openai.qualityRun"]').attributes('disabled')).toBeDefined()
+      const summary = wrapper.findAll('button').find(button => button.text().includes('qualityDetails.disabled'))!
+      await summary.trigger('click')
+      await flushPromises()
+      const quality = wrapper.getComponent({ name: 'AccountQualityDialog' })
+      expect(quality.get('[role="switch"]').attributes('aria-checked')).toBe('false')
+      await quality.get('[role="switch"]').trigger('click')
+      await flushPromises()
+      expect(setQualityCheckInterval).toHaveBeenCalledWith(42, 1, true)
+      expect(quality.get('[role="switch"]').attributes('aria-checked')).toBe('true')
+      expect(quality.text()).toContain('qualityDetails.waiting')
+      expect(runQualityCheck).not.toHaveBeenCalled()
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('shows the saved quality detail and saves the interval without running a probe', async () => {
+    const checked = new Date().toISOString()
+    const verdict = { state: 'unknown', answer: '', checked_at: checked }
+    const row = { ...listRow, extra: { openai_quality_enabled: true, openai_quality_started_at: checked, openai_quality_result: verdict } }
+    listAccounts.mockResolvedValue({ items: [row], total: 1, page: 1, page_size: 20, pages: 1 })
+    getById.mockResolvedValue({ ...row, extra: { ...row.extra, openai_quality_result: { ...verdict,
+      raw_text: '<b>unclear</b>', duration_ms: 21234, model: 'gpt-6-astra',
+      last_valid: { state: 'passed', checked_at: checked, answer: '21' }
+    } } })
+    setQualityCheckInterval.mockResolvedValue(5)
+    const wrapper = mountView()
+    try {
+      await flushPromises()
+      const summary = wrapper.findAll('button').find(button => button.text().includes('qualityDetails.states.unknown'))!
+      await summary.trigger('click')
+      await flushPromises()
+      const dialog = wrapper.get('[role="dialog"]')
+      expect(dialog.get('pre').text()).toBe('<b>unclear</b>')
+      expect(dialog.find('pre b').exists()).toBe(false)
+      expect(dialog.get('details[open]').text()).toContain('states.passed')
+      expect(dialog.text()).toContain('qualityDetails.after')
+      expect(dialog.get('input').element.value).toBe('1')
+      await dialog.get('input').setValue('5')
+      expect(dialog.get('button.btn-primary').attributes('disabled')).toBeDefined()
+      await dialog.get('form').trigger('submit')
+      await flushPromises()
+      expect(setQualityCheckInterval).toHaveBeenCalledWith(42, 5, undefined)
+      expect(runQualityCheck).not.toHaveBeenCalled()
+      const quality = wrapper.getComponent({ name: 'AccountQualityDialog' })
+      expect(quality.emitted('intervalChanged')).toEqual([[42, 5, undefined]])
+      expect(quality.props('account').extra.openai_quality_interval_minutes).toBe(5)
+      expect(quality.get('input').element.value).toBe('5')
+      expect(quality.get('button.btn-primary').attributes('disabled')).toBeUndefined()
+      runQualityCheck.mockResolvedValue({ state: 'passed', answer: '21', checked_at: checked, raw_text: '21' })
+      await quality.get('button.btn-primary').trigger('click')
+      await flushPromises()
+      expect(runQualityCheck).toHaveBeenCalledWith(42)
+      expect(wrapper.get('[role="dialog"] pre').text()).toBe('21')
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('runs from the row action once and immediately shows a failed result with scheduling paused', async () => {
+    listAccounts.mockResolvedValue({ items: [{ ...listRow, extra: { openai_quality_enabled: true } }], total: 1, page: 1, page_size: 20, pages: 1 })
+    let finish!: (result: unknown) => void
+    runQualityCheck.mockReturnValue(new Promise(resolve => { finish = resolve }))
+    const wrapper = mountView()
+    try {
+      await flushPromises()
+      const action = wrapper.get('button[title="admin.accounts.openai.qualityRun"]')
+      await action.trigger('click')
+      expect(action.attributes('disabled')).toBeDefined()
+      expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
+      expect(runQualityCheck).toHaveBeenCalledTimes(1)
+      expect(runQualityCheck).toHaveBeenCalledWith(42)
+      finish({ state: 'failed', answer: '22', checked_at: new Date().toISOString(), raw_text: '22' })
+      await flushPromises()
+      expect(wrapper.get('[data-account-name]').text()).toContain('qualityDetails.states.failed')
+      expect(action.attributes('disabled')).toBeUndefined()
+    } finally {
+      wrapper.unmount()
+    }
   })
 
   it('syncs the selected row without clearing notes missing from the upstream', async () => {

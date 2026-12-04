@@ -192,10 +192,14 @@ func (a *Account) EffectiveLoadFactor() int {
 }
 
 func (a *Account) IsSchedulable() bool {
+	return a.Schedulable && a.isAvailableForScheduling()
+}
+
+func (a *Account) isAvailableForScheduling() bool {
 	if a.IsWarmupBlocked() {
 		return false
 	}
-	if !a.IsActive() || !a.Schedulable {
+	if !a.IsActive() {
 		return false
 	}
 	now := time.Now()

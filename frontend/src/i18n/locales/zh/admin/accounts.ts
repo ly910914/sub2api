@@ -852,6 +852,26 @@ export default {
       },
       // OpenAI specific hints
       openai: {
+        qualityCheck: '质量检测',
+        qualityTitle: '质量检测 · {name}',
+        qualityDetails: {
+          open: '检测', latest: '最近检测', answer: '最终答案', expected: '标准答案', model: '检测模型',
+          completed: '完成时间', duration: '耗时', seconds: '{n} 秒', raw: '原始回答',
+          rawUnavailable: '暂无原始回答', truncated: '回答过长，仅展示开头部分。',
+          lastValid: '上次有效结果', noValid: '暂无有效结果',
+          trigger: '启用质量检测', fixedModel: '检测模型（固定）', next: '下次检测',
+          after: '{at} 后由下一次业务请求触发', waiting: '等待下一次业务请求', disabled: '质量检测已关闭',
+          retryAt: '预计 {at} 自动复检', retryDue: '等待后台自动复检',
+          recovery: '因质量检测暂停。后台每分钟复检，通过后自动恢复调度。',
+          paused: '账号已暂停调度', rules: '检测规则', quota: '检测消耗账号额度',
+          rulesText: '标准答案为 21，以完整回答最后一行为准。开启后，正常账号在间隔到期且收到业务请求时检测。明确答错会暂停调度，后台每分钟复检；通过后自动恢复调度，回到请求触发模式。手动停用的账号保持停用。超时或答案不明确时保持当前调度状态。',
+          states: { untested: '尚未检测', passed: '通过', failed: '未通过', unknown: '无法判定', error: '检测异常' }
+        },
+        qualityRun: '立即检测',
+        qualityRunning: '检测中…',
+        qualityCheckHint: '默认关闭。开启后，收到业务请求时按间隔使用 gpt-6-astra 检测。答错暂停调度，每分钟自动复检，通过后恢复调度。',
+        qualityInterval: '检测间隔（分钟）',
+        qualityState: { passed: '质量检测通过', failed: '质量检测未通过（回答 {answer}）', unknown: '质量检测无法判定', error: '质量检测请求异常' },
         baseUrlHint: '留空使用官方 OpenAI API',
         apiKeyHint: '您的 OpenAI API Key',
         oauthPassthrough: '自动透传（仅替换认证）',
