@@ -203,7 +203,7 @@ func TestOAuthChatBridgeWSTurn(t *testing.T) {
 	c.Request = httptest.NewRequest(http.MethodGet, "/v1/responses", nil)
 	var events []string
 	payload := []byte(`{"type":"response.create","model":"gpt-5.5","input":"hello"}`)
-	result, err := svc.proxyOpenAIWSHTTPBridgeTurn(context.Background(), c, oauthChatTestAccount(), "test-oauth-token", payload, len(payload), "client-model", "", "", "", "", 1, func(data []byte) error { events = append(events, string(data)); return nil })
+	result, err := svc.proxyOpenAIWSHTTPBridgeTurn(context.Background(), c, oauthChatTestAccount(), "test-oauth-token", payload, len(payload), "client-model", "", "", "", "", 1, nil, func(data []byte) error { events = append(events, string(data)); return nil })
 	require.NoError(t, err)
 	require.NotNil(t, result)
 	require.True(t, result.OpenAIWSMode)
@@ -419,7 +419,7 @@ func TestOAuthChatBridgePreservesProtocolSpecificLiteContract(t *testing.T) {
 						result, err = svc.ForwardAsChatCompletions(context.Background(), c, oauthChatTestAccount(), body, "", "")
 					}
 				case "websocket":
-					result, err = svc.proxyOpenAIWSHTTPBridgeTurn(context.Background(), c, oauthChatTestAccount(), "test-oauth-token", body, len(body), "client-model", "", "", "", "", 1, func([]byte) error { return nil })
+					result, err = svc.proxyOpenAIWSHTTPBridgeTurn(context.Background(), c, oauthChatTestAccount(), "test-oauth-token", body, len(body), "client-model", "", "", "", "", 1, nil, func([]byte) error { return nil })
 				default:
 					result, err = svc.Forward(context.Background(), c, oauthChatTestAccount(), body)
 				}
