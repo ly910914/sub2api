@@ -17,24 +17,25 @@ const keyBillingInfoSchemaVersion = 1
 
 type keyBillingInfoResponse struct {
 	*service.BillingGroupInfo
-	Object                  string    `json:"object"`
-	SchemaVersion           int       `json:"schema_version"`
-	BillingScope            string    `json:"billing_scope"`
-	GroupRateMultiplier     float64   `json:"group_rate_multiplier"`
-	UserRateMultiplier      *float64  `json:"user_rate_multiplier,omitempty"`
-	ResolvedRateMultiplier  float64   `json:"resolved_rate_multiplier"`
-	PeakRateEnabled         bool      `json:"peak_rate_enabled"`
-	PeakStart               *string   `json:"peak_start,omitempty"`
-	PeakEnd                 *string   `json:"peak_end,omitempty"`
-	PeakRateMultiplier      *float64  `json:"peak_rate_multiplier,omitempty"`
-	AppliedPeakMultiplier   *float64  `json:"applied_peak_multiplier,omitempty"`
-	EffectiveRateMultiplier float64   `json:"effective_rate_multiplier"`
-	Timezone                *string   `json:"timezone,omitempty"`
-	ObservedAt              time.Time `json:"observed_at"`
+	Object                  string                   `json:"object"`
+	SchemaVersion           int                      `json:"schema_version"`
+	BillingScope            string                   `json:"billing_scope"`
+	GroupRateMultiplier     float64                  `json:"group_rate_multiplier"`
+	UserRateMultiplier      *float64                 `json:"user_rate_multiplier,omitempty"`
+	ResolvedRateMultiplier  float64                  `json:"resolved_rate_multiplier"`
+	PeakRateEnabled         bool                     `json:"peak_rate_enabled"`
+	PeakStart               *string                  `json:"peak_start,omitempty"`
+	PeakEnd                 *string                  `json:"peak_end,omitempty"`
+	PeakRateMultiplier      *float64                 `json:"peak_rate_multiplier,omitempty"`
+	AppliedPeakMultiplier   *float64                 `json:"applied_peak_multiplier,omitempty"`
+	EffectiveRateMultiplier float64                  `json:"effective_rate_multiplier"`
+	Timezone                *string                  `json:"timezone,omitempty"`
+	ObservedAt              time.Time                `json:"observed_at"`
+	ModelPricing            *[]service.KeyModelPrice `json:"model_pricing,omitempty"`
 }
 
 // KeyBillingInfo returns the token billing multiplier effective for the authenticated API key.
-// GET /v1/sub2api/billing (include=group also returns the group's display name and description).
+// GET /v1/sub2api/billing accepts optional group and model_pricing sections.
 func (h *GatewayHandler) KeyBillingInfo(c *gin.Context) {
 	apiKey, ok := middleware2.GetAPIKeyFromContext(c)
 	if !ok {
@@ -61,6 +62,15 @@ func (h *GatewayHandler) KeyBillingInfo(c *gin.Context) {
 	}
 
 	info := buildKeyBillingInfo(apiKey, resolvedRate, timezone.Now())
+	if keyBillingIncludes(c, "model_pricing") {
+		prices, err := h.gatewayService.KeyModelPricing(c.Request.Context(), apiKey, info.EffectiveRateMultiplier, info.ObservedAt)
+		if err != nil {
+			slog.WarnContext(c.Request.Context(), "key model pricing unavailable", "group_id", *apiKey.GroupID, "error", err)
+			h.errorResponse(c, http.StatusServiceUnavailable, "api_error", "Model pricing is unavailable")
+			return
+		}
+		info.ModelPricing = &prices
+	}
 	if keyBillingIncludes(c, "group") {
 		group, err := h.apiKeyService.GetBillingGroupInfo(c.Request.Context(), *apiKey.GroupID, c.GetHeader("Accept-Language"))
 		if err != nil {

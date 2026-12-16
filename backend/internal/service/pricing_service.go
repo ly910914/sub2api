@@ -260,6 +260,7 @@ type tokenPriceOverrides struct {
 // 只保留我们需要的字段，使用指针来处理可能缺失的值
 type LiteLLMModelPricing struct {
 	CacheCreationInputTokenCostExplicit bool `json:"-"`
+	catalogTokenFields                  explicitContextFields
 	priceOverrides                      tokenPriceOverrides
 	InputCostPerToken                   float64 `json:"input_cost_per_token"`
 	InputCostPerTokenPriority           float64 `json:"input_cost_per_token_priority"`
@@ -745,6 +746,10 @@ func (s *PricingService) parsePricingData(body []byte) (map[string]*LiteLLMModel
 		}
 
 		pricing := &LiteLLMModelPricing{
+			catalogTokenFields: explicitContextFields{
+				input: entry.InputCostPerToken != nil, output: entry.OutputCostPerToken != nil,
+				cacheWrite: entry.CacheCreationInputTokenCost != nil, cacheRead: entry.CacheReadInputTokenCost != nil,
+			},
 			priceOverrides:        priceOverrides[modelName],
 			LiteLLMProvider:       entry.LiteLLMProvider,
 			Mode:                  entry.Mode,

@@ -165,6 +165,33 @@ func groupBillsOpenAIFastAtStandard(apiKey *APIKey, account *Account, serviceTie
 	}
 }
 
+// openAIBillingModelCandidates orders the possible billing identities for a
+// routed request. Quotes and usage recording must agree on alias precedence.
+func (s *BillingService) openAIBillingModelCandidates(group *Group, fields ChannelUsageFields, result *OpenAIForwardResult, lookup func(string) *ResolvedPricing) []string {
+	concrete := forwardResultBillingModel(result.Model, result.UpstreamModel)
+	if result.BillingModel != "" {
+		concrete = strings.TrimSpace(result.BillingModel)
+	}
+	composite := group != nil && group.Platform == PlatformComposite
+	if composite && strings.TrimSpace(result.UpstreamModel) != "" &&
+		strings.EqualFold(concrete, strings.TrimSpace(result.Model)) &&
+		!strings.EqualFold(strings.TrimSpace(result.Model), strings.TrimSpace(result.UpstreamModel)) &&
+		(s == nil || !s.HasIdentifiedPositiveTokenPricing(result.Model)) {
+		concrete = strings.TrimSpace(result.UpstreamModel)
+	}
+	billed := concrete
+	if fields.BillingModelSource == BillingModelSourceChannelMapped && fields.ChannelMappedModel != "" && fields.ChannelMappedModel != fields.OriginalModel {
+		billed = fields.ChannelMappedModel
+	}
+	if fields.BillingModelSource == BillingModelSourceRequested && fields.OriginalModel != "" {
+		billed = fields.OriginalModel
+	}
+	if composite && concrete != "" && billed != concrete && !compositeAliasHasExplicitChannelPrice(lookup(billed), billed) {
+		billed = concrete
+	}
+	return usageBillingModelCandidates(billed, concrete, result.BillingModel, fields.ChannelMappedModel, fields.OriginalModel, result.UpstreamModel, result.Model)
+}
+
 // 运营 preflight SQL（B2-④，上线/放量前人工执行；是一次性运营检查，不是迁移，
 // 不要放进 migrations/）。用于在放量前扫出「保存期门禁（B2-③）生效前就已存在、
 // 或绕过门禁写入」的无价 ollama_cloud 账号；三条都期望 0 行，均为可直接执行的
@@ -311,38 +338,9 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 	videoMultiplier := resolveVideoRateMultiplier(apiKey, baseMultiplier)
 
 	var cost *CostBreakdown
-	concreteBillingModel := forwardResultBillingModel(result.Model, result.UpstreamModel)
-	if result.BillingModel != "" {
-		concreteBillingModel = strings.TrimSpace(result.BillingModel)
-	}
-	if apiKey != nil && apiKey.Group != nil && apiKey.Group.Platform == PlatformComposite &&
-		strings.TrimSpace(result.UpstreamModel) != "" &&
-		strings.EqualFold(concreteBillingModel, strings.TrimSpace(result.Model)) &&
-		!strings.EqualFold(strings.TrimSpace(result.Model), strings.TrimSpace(result.UpstreamModel)) &&
-		(s.billingService == nil || !s.billingService.HasIdentifiedPositiveTokenPricing(result.Model)) {
-		concreteBillingModel = strings.TrimSpace(result.UpstreamModel)
-	}
-	billingModel := concreteBillingModel
-	if input.BillingModelSource == BillingModelSourceChannelMapped && input.ChannelMappedModel != "" && input.ChannelMappedModel != input.OriginalModel {
-		billingModel = input.ChannelMappedModel
-	}
-	if input.BillingModelSource == BillingModelSourceRequested && input.OriginalModel != "" {
-		billingModel = input.OriginalModel
-	}
-	if apiKey != nil && apiKey.Group != nil && apiKey.Group.Platform == PlatformComposite &&
-		concreteBillingModel != "" && billingModel != concreteBillingModel &&
-		!compositeAliasHasExplicitChannelPrice(s.resolveOpenAIChannelPricing(ctx, billingModel, apiKey), billingModel) {
-		billingModel = concreteBillingModel
-	}
-	billingModels := usageBillingModelCandidates(
-		billingModel,
-		concreteBillingModel,
-		result.BillingModel,
-		input.ChannelMappedModel,
-		input.OriginalModel,
-		result.UpstreamModel,
-		result.Model,
-	)
+	billingModels := s.billingService.openAIBillingModelCandidates(apiKey.Group, input.ChannelUsageFields, result, func(model string) *ResolvedPricing {
+		return s.resolveOpenAIChannelPricing(ctx, model, apiKey)
+	})
 	billingModels = s.filterCNProviderBillingModelCandidates(ctx, account, apiKey, billingModels)
 	serviceTier := ""
 	if result.ServiceTier != nil {

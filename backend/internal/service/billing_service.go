@@ -96,6 +96,7 @@ type BillingCache interface {
 
 // ModelPricing 模型价格配置（per-token价格，与LiteLLM格式一致）
 type ModelPricing struct {
+	catalogTokenFields explicitContextFields
 	// UltrafastMultiplier is model-owned and independent of operator Fast pricing.
 	UltrafastMultiplier                float64
 	InputPricePerToken                 float64 // 每token输入价格 (USD)
@@ -890,11 +891,13 @@ func (s *BillingService) initFallbackPricing() {
 	}
 	// GLM-4.5-Flash / GLM-4.7-Flash 在 z.ai 上为 Free，保留 zero-cost entry 防止未知 alias 误计费。
 	s.fallbackPrices["glm-4.5-flash"] = &ModelPricing{
+		catalogTokenFields:     explicitContextFields{input: true, output: true},
 		InputPricePerToken:     0,
 		OutputPricePerToken:    0,
 		SupportsCacheBreakdown: false,
 	}
 	s.fallbackPrices["glm-4.7-flash"] = &ModelPricing{
+		catalogTokenFields:     explicitContextFields{input: true, output: true},
 		InputPricePerToken:     0,
 		OutputPricePerToken:    0,
 		SupportsCacheBreakdown: false,
@@ -1741,6 +1744,7 @@ func (s *BillingService) getModelPricingAtOnce(model string, pricingAt time.Time
 			price1h := litellmPricing.CacheCreationInputTokenCostAbove1hr
 			enableBreakdown := price1h > 0 && price1h > price5m
 			return s.applyModelSpecificPricingPolicyEx(model, &ModelPricing{
+				catalogTokenFields:                 litellmPricing.catalogTokenFields,
 				priceOverrides:                     litellmPricing.priceOverrides,
 				InputPricePerToken:                 litellmPricing.InputCostPerToken,
 				InputPricePerTokenPriority:         litellmPricing.InputCostPerTokenPriority,

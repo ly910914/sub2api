@@ -68,6 +68,11 @@ func newKeyBillingRouteTestRouter(runMode string, groups service.GroupRepository
 		Platform:         service.PlatformOpenAI,
 		SubscriptionType: service.SubscriptionTypeStandard,
 		RateMultiplier:   0.75,
+		ModelAllowlist:   service.GroupModelAllowlist{Enabled: true, Models: []string{"public-model"}},
+		ModelPricing: []service.ChannelModelPricing{{
+			Models: []string{"public-model", "hidden-model"}, InputPrice: float64PtrForKeyPricing(4e-6),
+			OutputPrice: float64PtrForKeyPricing(12e-6), CacheReadPrice: float64PtrForKeyPricing(0),
+		}},
 	}
 	user := &service.User{ID: 7, Role: service.RoleUser, Status: service.StatusActive, Balance: 10}
 	var groupID *int64
@@ -93,9 +98,11 @@ func newKeyBillingRouteTestRouter(runMode string, groups service.GroupRepository
 	apiKeyService := service.NewAPIKeyService(
 		&keyBillingRouteAPIKeyRepo{apiKey: apiKey}, nil, groups, nil, rateRepo, nil, cfg,
 	)
+	billing := service.NewBillingService(cfg, nil)
+	resolver := service.NewModelPricingResolver(nil, billing)
 	gatewayService := service.NewGatewayService(
-		nil, nil, nil, nil, nil, nil, rateRepo, nil, cfg, nil, nil, nil, nil, nil,
-		nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
+		nil, nil, nil, nil, nil, nil, rateRepo, nil, cfg, nil, nil, billing, nil, nil,
+		nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, resolver, nil, nil, nil,
 	)
 	openAIGatewayService := service.NewOpenAIGatewayService(
 		nil, nil, nil, nil, nil, rateRepo, nil, cfg, nil, nil, nil,
@@ -124,6 +131,8 @@ func newKeyBillingRouteTestRouter(runMode string, groups service.GroupRepository
 	return router, rateRepo, apiKey.Key
 }
 
+func float64PtrForKeyPricing(v float64) *float64 { return &v }
+
 func TestGatewayRoutesKeyBillingInfoPathIsRegistered(t *testing.T) {
 	router := newGatewayRoutesTestRouter()
 
@@ -141,7 +150,7 @@ func TestGatewayRoutesKeyBillingInfoEndToEnd(t *testing.T) {
 		router, rateRepo, _ := newKeyBillingRouteTestRouter(config.RunModeStandard, nil)
 		w := httptest.NewRecorder()
 
-		router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/v1/sub2api/billing", nil))
+		router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/v1/sub2api/billing?include=model_pricing", nil))
 
 		require.Equal(t, http.StatusUnauthorized, w.Code)
 		require.Contains(t, w.Header().Get("Content-Type"), "application/json")
@@ -166,8 +175,23 @@ func TestGatewayRoutesKeyBillingInfoEndToEnd(t *testing.T) {
 		require.Equal(t, "sub2api.key_billing", body["object"])
 		require.NotContains(t, body, "group_name")
 		require.NotContains(t, body, "group_description")
+		require.NotContains(t, body, "model_pricing")
 		require.Equal(t, 0.75, body["effective_rate_multiplier"])
 		require.Equal(t, 1, rateRepo.lookupCalls)
+	})
+
+	t.Run("model pricing is scoped to the authenticated key", func(t *testing.T) {
+		router, _, key := newKeyBillingRouteTestRouter(config.RunModeStandard, nil)
+		req := httptest.NewRequest(http.MethodGet, "/v1/sub2api/billing?include=model_pricing&group_id=99", nil)
+		req.Header.Set("Authorization", "Bearer "+key)
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		require.Equal(t, "no-store", w.Header().Get("Cache-Control"))
+		var body map[string]json.RawMessage
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
+		require.JSONEq(t, `[{"model":"public-model","input_price":0.000003,"output_price":0.000009,"cache_write_price":null,"cache_read_price":0}]`, string(body["model_pricing"]))
+		require.NotContains(t, body, "group_name")
 	})
 
 	t.Run("requested group belongs to the calling key", func(t *testing.T) {
